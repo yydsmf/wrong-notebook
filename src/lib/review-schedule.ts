@@ -2,8 +2,8 @@ import { getDayRange, shiftCalendarDate } from "@/lib/date-time";
 
 /** 管理员原有的复习间隔，保持管理员端行为不变。 */
 export const REVIEW_INTERVALS = [1, 2, 4, 7, 15, 30] as const;
-/** 普通用户答题后的复习间隔。 */
-export const STUDENT_REVIEW_INTERVALS = [1, 3, 7, 14] as const;
+/** 普通用户连续答对达到该次数后，题目移出复习计划。 */
+export const STUDENT_REVIEW_COUNT = 4 as const;
 
 export interface ReviewRecord {
     result: string | null;
@@ -15,6 +15,12 @@ export interface ReviewPlan {
     stage: number;
     /** 下次复习时间；已完成全部间隔时为 null */
     nextReviewAt: Date | null;
+}
+
+export interface StudentReviewPlan {
+    /** 末尾连续答对次数 */
+    stage: number;
+    completed: boolean;
 }
 
 /**
@@ -41,28 +47,15 @@ export function getReviewPlan(itemCreatedAt: Date, records: ReviewRecord[], time
     return { stage, nextReviewAt };
 }
 
-/** 学生首次当天可复习；答错清零并隔天复习，答对后依次按 1、3、7、14 天安排。 */
-export function getStudentReviewPlan(itemCreatedAt: Date, records: ReviewRecord[], timeZone: string): ReviewPlan {
+/** 学生端只按连续答对次数推进，不再按日期计算下一次复习时间。 */
+export function getStudentReviewPlan(records: ReviewRecord[]): StudentReviewPlan {
     const answered = records
         .filter((record) => record.result === "correct" || record.result === "wrong")
         .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-    const latest = answered.at(-1);
-    if (!latest) return { stage: 0, nextReviewAt: getDayRange(itemCreatedAt, timeZone).start };
-    if (latest.result === "wrong") {
-        return { stage: 0, nextReviewAt: getDayRange(shiftCalendarDate(latest.createdAt, timeZone, 1), timeZone).start };
-    }
 
     let consecutiveCorrect = 0;
     for (let i = answered.length - 1; i >= 0 && answered[i].result === "correct"; i--) consecutiveCorrect++;
-    if (consecutiveCorrect > STUDENT_REVIEW_INTERVALS.length) {
-        return { stage: consecutiveCorrect, nextReviewAt: null };
-    }
-
-    const interval = STUDENT_REVIEW_INTERVALS[consecutiveCorrect - 1];
-    return {
-        stage: consecutiveCorrect,
-        nextReviewAt: getDayRange(shiftCalendarDate(latest.createdAt, timeZone, interval), timeZone).start,
-    };
+    return { stage: consecutiveCorrect, completed: consecutiveCorrect >= STUDENT_REVIEW_COUNT };
 }
 
 /** 下次复习时间不晚于今天（应用时区）即为到期 */

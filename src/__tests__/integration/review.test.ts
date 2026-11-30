@@ -113,7 +113,7 @@ describe('GET /api/review/due', () => {
         expect(data.total).toBe(2);
     });
 
-    it('答错的题当天不返回，应用时区跨日后以清零的档位返回', async () => {
+    it('答错的题当天不返回，第二天返回并从第 0 次重新计算', async () => {
         mocks.session!.user.role = 'user';
         mocks.studentAnswer.findMany.mockResolvedValue([
             { errorItemId: 'old', status: 'graded', isCorrect: true, createdAt: new Date('2026-10-15T02:00:00Z') },
@@ -126,7 +126,7 @@ describe('GET /api/review/due', () => {
         vi.setSystemTime(new Date('2026-10-20T16:00:00Z'));
         const tomorrow = await (await get()).json();
         expect(tomorrow.items).toContainEqual(expect.objectContaining({
-            id: 'old', reviewStage: 0, nextReviewAt: '2026-10-20T16:00:00.000Z',
+            id: 'old', reviewStage: 0, nextReviewAt: null,
         }));
     });
 
@@ -140,7 +140,35 @@ describe('GET /api/review/due', () => {
         ]);
 
         const data = await (await get()).json();
+        expect(data.items).toContainEqual(expect.objectContaining({ id: 'old', reviewStage: 2, nextReviewAt: null }));
+    });
+
+    it('连续答对 3 次仍返回，达到 4 次后移出复习计划，答错后重新返回', async () => {
+        mocks.session!.user.role = 'user';
+        mocks.studentAnswer.findMany.mockResolvedValue([
+            { errorItemId: 'old', status: 'graded', isCorrect: true, createdAt: new Date('2026-10-17T02:00:00Z') },
+            { errorItemId: 'old', status: 'graded', isCorrect: true, createdAt: new Date('2026-10-18T02:00:00Z') },
+            { errorItemId: 'old', status: 'graded', isCorrect: true, createdAt: new Date('2026-10-19T02:00:00Z') },
+        ]);
+        let data = await (await get()).json();
+        expect(data.items).toContainEqual(expect.objectContaining({ id: 'old', reviewStage: 3 }));
+
+        mocks.studentAnswer.findMany.mockResolvedValue([
+            { errorItemId: 'old', status: 'graded', isCorrect: true, createdAt: new Date('2026-10-16T02:00:00Z') },
+            { errorItemId: 'old', status: 'graded', isCorrect: true, createdAt: new Date('2026-10-17T02:00:00Z') },
+            { errorItemId: 'old', status: 'graded', isCorrect: true, createdAt: new Date('2026-10-18T02:00:00Z') },
+            { errorItemId: 'old', status: 'graded', isCorrect: true, createdAt: new Date('2026-10-19T02:00:00Z') },
+        ]);
+        data = await (await get()).json();
         expect(data.items.map((item: { id: string }) => item.id)).not.toContain('old');
+
+        mocks.studentAnswer.findMany.mockResolvedValue([
+            { errorItemId: 'old', status: 'graded', isCorrect: true, createdAt: new Date('2026-10-18T02:00:00Z') },
+            { errorItemId: 'old', status: 'graded', isCorrect: true, createdAt: new Date('2026-10-19T02:00:00Z') },
+            { errorItemId: 'old', status: 'graded', isCorrect: false, createdAt: new Date('2026-10-19T04:00:00Z') },
+        ]);
+        data = await (await get()).json();
+        expect(data.items).toContainEqual(expect.objectContaining({ id: 'old', reviewStage: 0 }));
     });
 
     it.each([

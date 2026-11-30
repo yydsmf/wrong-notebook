@@ -15,9 +15,9 @@ export interface PaginatedResponse<T> {
 
 /** 今日待复习列表中的错题，附带复习计划 */
 export interface DueReviewItem extends ErrorItem {
-    /** 当前所在轮次（从 0 开始），等于末尾连续做对的次数 */
+    /** 连续答对次数；学生端达到 4 次后移出复习计划，管理员端仍表示原复习轮次 */
     reviewStage: number;
-    nextReviewAt: string;
+    nextReviewAt: string | null;
     mode?: 'choice' | 'boolean' | 'written';
     options?: { value: string; label: string }[];
     subjectName?: string | null;
@@ -26,6 +26,7 @@ export interface DueReviewItem extends ErrorItem {
 export interface StudentAnswerQuestion {
     id: string;
     questionText: string;
+    reviewStage?: number;
     figureSvg?: string | null;
     imageFragments?: { id: string; imageUrl: string; order: number }[] | string | null;
     figureScale?: number;

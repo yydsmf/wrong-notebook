@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REVIEW_INTERVALS, getReviewPlan, getStudentReviewPlan, isReviewDue } from '@/lib/review-schedule';
+import { REVIEW_INTERVALS, STUDENT_REVIEW_COUNT, getReviewPlan, getStudentReviewPlan, isReviewDue } from '@/lib/review-schedule';
 
 const TZ = 'Asia/Shanghai';
 // 北京时间 2026-10-01 20:00
@@ -70,47 +70,45 @@ describe('isReviewDue', () => {
 });
 
 describe('getStudentReviewPlan', () => {
-    it('学生首次录入当天可复习，答错隔天复习，答对按 1、3、7、14 天推进', () => {
-        expect(getStudentReviewPlan(created, [], TZ).nextReviewAt?.toISOString()).toBe('2026-09-30T16:00:00.000Z');
-        expect(getStudentReviewPlan(created, [{ result: 'wrong', createdAt: at('2026-10-05T02:00:00Z') }], TZ).nextReviewAt?.toISOString()).toBe('2026-10-05T16:00:00.000Z');
-        expect(getStudentReviewPlan(created, [{ result: 'correct', createdAt: at('2026-10-05T02:00:00Z') }], TZ).nextReviewAt?.toISOString()).toBe('2026-10-05T16:00:00.000Z');
-        expect(getStudentReviewPlan(created, [
-            { result: 'correct', createdAt: at('2026-10-05T02:00:00Z') },
-            { result: 'correct', createdAt: at('2026-10-06T02:00:00Z') },
-        ], TZ).nextReviewAt?.toISOString()).toBe('2026-10-08T16:00:00.000Z');
-        expect(getStudentReviewPlan(created, [
-            { result: 'correct', createdAt: at('2026-10-02T02:00:00Z') },
-            { result: 'correct', createdAt: at('2026-10-03T02:00:00Z') },
-            { result: 'correct', createdAt: at('2026-10-06T02:00:00Z') },
-            { result: 'correct', createdAt: at('2026-10-13T02:00:00Z') },
-        ], TZ).nextReviewAt?.toISOString()).toBe('2026-10-26T16:00:00.000Z');
+    it('没有历史记录时从第 0 次开始，学生计划不生成日期', () => {
+        expect(getStudentReviewPlan([])).toEqual({ stage: 0, completed: false });
     });
 
-    it('答错清零连续答对次数，次日到期，重新答对后从一天间隔开始', () => {
-        const records = [
-            { result: 'correct', createdAt: at('2026-10-02T02:00:00Z') },
-            { result: 'correct', createdAt: at('2026-10-03T02:00:00Z') },
-            { result: 'wrong', createdAt: at('2026-10-06T15:59:00Z') },
-        ];
-        const plan = getStudentReviewPlan(created, records, TZ);
-        expect(plan).toEqual({ stage: 0, nextReviewAt: at('2026-10-06T16:00:00Z') });
-        expect(isReviewDue(plan, TZ, at('2026-10-06T15:59:59Z'))).toBe(false);
-        expect(isReviewDue(plan, TZ, at('2026-10-06T16:00:00Z'))).toBe(true);
-
-        const restarted = getStudentReviewPlan(created, [
-            ...records,
-            { result: 'correct', createdAt: at('2026-10-07T02:00:00Z') },
-        ], TZ);
-        expect(restarted).toEqual({ stage: 1, nextReviewAt: at('2026-10-07T16:00:00Z') });
-    });
-
-    it('按连续答对次数依次使用 1、3、7、14 天间隔，完成后停止安排', () => {
-        const dates = ['2026-10-05T02:00:00Z', '2026-10-06T02:00:00Z', '2026-10-09T02:00:00Z', '2026-10-16T02:00:00Z'];
-        const expected = ['2026-10-05T16:00:00.000Z', '2026-10-08T16:00:00.000Z', '2026-10-15T16:00:00.000Z', '2026-10-29T16:00:00.000Z'];
-        for (let count = 1; count <= dates.length; count++) {
-            const records = dates.slice(0, count).map((createdAt) => ({ result: 'correct', createdAt: at(createdAt) }));
-            expect(getStudentReviewPlan(created, records, TZ).nextReviewAt?.toISOString()).toBe(expected[count - 1]);
+    it('连续答对 1 到 3 次仍在复习计划，达到 4 次后移出', () => {
+        for (let count = 1; count <= STUDENT_REVIEW_COUNT; count++) {
+            const records = Array.from({ length: count }, (_, index) => ({
+                result: 'correct',
+                createdAt: at(`2026-10-${String(index + 2).padStart(2, '0')}T02:00:00Z`),
+            }));
+            expect(getStudentReviewPlan(records)).toEqual({
+                stage: count,
+                completed: count >= STUDENT_REVIEW_COUNT,
+            });
         }
-        expect(getStudentReviewPlan(created, dates.map((createdAt) => ({ result: 'correct', createdAt: at(createdAt) })).concat({ result: 'correct', createdAt: at('2026-10-30T02:00:00Z') }), TZ)).toEqual({ stage: 5, nextReviewAt: null });
+    });
+
+    it('答错会清零，之后重新从第 1 次连续答对开始', () => {
+        const plan = getStudentReviewPlan([
+            { result: 'correct', createdAt: at('2026-10-02T02:00:00Z') },
+            { result: 'correct', createdAt: at('2026-10-03T02:00:00Z') },
+            { result: 'wrong', createdAt: at('2026-10-04T02:00:00Z') },
+        ]);
+        expect(plan).toEqual({ stage: 0, completed: false });
+
+        const restarted = getStudentReviewPlan([
+            { result: 'correct', createdAt: at('2026-10-02T02:00:00Z') },
+            { result: 'correct', createdAt: at('2026-10-03T02:00:00Z') },
+            { result: 'wrong', createdAt: at('2026-10-04T02:00:00Z') },
+            { result: 'correct', createdAt: at('2026-10-05T02:00:00Z') },
+        ]);
+        expect(restarted).toEqual({ stage: 1, completed: false });
+    });
+
+    it('未批改或未作答记录不参与连续答对次数', () => {
+        expect(getStudentReviewPlan([
+            { result: 'correct', createdAt: at('2026-10-02T02:00:00Z') },
+            { result: 'pending', createdAt: at('2026-10-03T02:00:00Z') },
+            { result: 'not_attempted', createdAt: at('2026-10-04T02:00:00Z') },
+        ])).toEqual({ stage: 1, completed: false });
     });
 });

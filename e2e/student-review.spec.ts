@@ -39,6 +39,7 @@ test(`学生${correct ? '答对' : '答错'}后当天不再重做，显示最近
     await scenario.login(page, true);
     await page.goto('/review');
     await expect(page.getByText(`复习计划回归题 ${scenario.id}`, { exact: false })).toBeVisible();
+    await expect(page.getByText('连续答对 0 / 4 次', { exact: true })).toBeVisible();
     await expect(page.locator('textarea').first()).toHaveValue('');
     await expect(page.getByText('旧答案', { exact: true })).toHaveCount(0);
     await expect(page.getByText('旧判题', { exact: true })).toHaveCount(0);

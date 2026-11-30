@@ -13,6 +13,7 @@ import { apiClient } from "@/lib/api-client";
 import { frontendLogger } from "@/lib/frontend-logger";
 import { parseImageFragments } from "@/lib/image-fragments";
 import { processImageFile } from "@/lib/image-utils";
+import { STUDENT_REVIEW_COUNT } from "@/lib/review-schedule";
 import type { StudentAnswerQuestion, StudentSubmission } from "@/types/api";
 
 interface StudentAnswerWorkspaceProps {
@@ -163,6 +164,11 @@ export function StudentAnswerWorkspace({ kind, questions, examPaperId, initialSu
                                 <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold tabular-nums">{index + 1}</span>
                                 <QuestionTextRenderer content={question.questionText} className="min-w-0 flex-1 text-base" />
                             </div>
+                            {kind === "review" && canAnswer && question.reviewStage !== undefined && (
+                                <p className="text-xs text-muted-foreground">
+                                    {t.review.studentProgress.replace("{count}", String(question.reviewStage)).replace("{total}", String(STUDENT_REVIEW_COUNT))}
+                                </p>
+                            )}
 
                             {(question.figureSvg || fragments.length > 0) && (
                                 <QuestionFigure svg={question.figureSvg} images={fragments} scale={question.figureScale} align={question.figureAlign} />

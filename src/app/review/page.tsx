@@ -69,9 +69,10 @@ export default function ReviewPage() {
         };
     }, [page, fetchDue]);
 
-    const todayStart = getDayRange(new Date(), timeZone).start;
     const showLatestResult = data?.items.length === 0;
+    const todayStart = getDayRange(new Date(), timeZone).start;
     const dueLabel = (item: DueReviewItem) => {
+        if (!item.nextReviewAt) return "";
         const date = formatDateTime(item.nextReviewAt, "MM/dd", timeZone);
         return new Date(item.nextReviewAt) < todayStart
             ? t.review.overdue.replace("{date}", date)
@@ -133,6 +134,7 @@ export default function ReviewPage() {
                     questions={data.items.map((item): StudentAnswerQuestion => ({
                         id: item.id,
                         questionText: item.questionText || "",
+                        reviewStage: item.reviewStage,
                         figureSvg: item.figureSvg,
                         imageFragments: item.imageFragments,
                         figureScale: item.figureScale,

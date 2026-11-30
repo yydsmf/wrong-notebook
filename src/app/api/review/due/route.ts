@@ -40,7 +40,7 @@ export async function GET(req: Request) {
                     answerText: { not: null },
                     ...(subjectId ? { subjectId } : {}),
                 },
-                select: { id: true, createdAt: true },
+                select: { id: true },
             });
             const history = candidates.length > 0 ? await prisma.studentAnswer.findMany({
                 where: {
@@ -67,9 +67,9 @@ export async function GET(req: Request) {
             }
             const due = candidates.filter((item) => !submittedToday.has(item.id)).map((item) => ({
                 id: item.id,
-                plan: getStudentReviewPlan(item.createdAt, historyByItem.get(item.id) ?? [], timeZone),
-            })).filter(({ plan }) => isReviewDue(plan, timeZone, now))
-                .sort((a, b) => a.plan.nextReviewAt!.getTime() - b.plan.nextReviewAt!.getTime());
+                plan: getStudentReviewPlan(historyByItem.get(item.id) ?? []),
+            })).filter(({ plan }) => !plan.completed)
+                .sort((a, b) => a.plan.stage - b.plan.stage || a.id.localeCompare(b.id));
             const pageEntries = due.slice((page - 1) * pageSize, page * pageSize);
             const items = await prisma.errorItem.findMany({
                 where: { id: { in: pageEntries.map((entry) => entry.id) } },
@@ -90,7 +90,7 @@ export async function GET(req: Request) {
                     const item = itemById.get(id);
                     if (!item) return [];
                     const answerOptions = getStudentAnswerOptions(item.questionText || "");
-                    return [{ ...item, subjectName: item.subject?.name ?? null, subject: undefined, ...answerOptions, reviewStage: plan.stage, nextReviewAt: plan.nextReviewAt }];
+                    return [{ ...item, subjectName: item.subject?.name ?? null, subject: undefined, ...answerOptions, reviewStage: plan.stage, nextReviewAt: null }];
                 }),
                 total: due.length,
                 page,
