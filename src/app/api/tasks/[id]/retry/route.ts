@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/current-user";
 import { unauthorized, internalError, notFound } from "@/lib/api-errors";
 import { BACKGROUND_TASK_REPLAY_HEADER, BACKGROUND_TASK_REPLAY_ID_HEADER, BACKGROUND_TASK_REPLAY_TOKEN, beginBackgroundTaskRetry, completeBackgroundTaskRetry, finishBackgroundTaskRetry } from "@/lib/background-tasks";
 import { parseRequestId, REQUEST_ID_HEADER, withRecoverableResponse } from "@/lib/recoverable-response";
+import { toImageDataUrl } from '@/lib/ai/image-input';
 
 const RETRY_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -44,12 +45,14 @@ async function handlePost(req: Request, { params }: { params: Promise<{ id: stri
             // Preserve non-JSON API responses.
         }
         if (retry.path === '/api/analyze' && response.ok && typeof body === 'object' && body !== null && !('importedQuestion' in body)) {
-            const input = retry.body as { imageBase64?: string; images?: string[]; subjectId?: string | null; confirmBeforeImport?: boolean; returnPath?: string } | undefined;
+            const input = retry.body as { imageBase64?: string; images?: string[]; mimeType?: string; subjectId?: string | null; confirmBeforeImport?: boolean; returnPath?: string } | undefined;
+            const images = (input?.images?.length ? input.images : input?.imageBase64 ? [input.imageBase64] : [])
+                .map(image => toImageDataUrl(image, input?.mimeType));
             body = {
                 retryImport: {
                     parsedData: body,
-                    imageBase64: input?.imageBase64 || input?.images?.[0] || '',
-                    ...(input?.images ? { images: input.images } : {}),
+                    imageBase64: images[0] || '',
+                    ...(input?.images ? { images } : {}),
                     subjectId: input?.subjectId || null,
                     confirmBeforeImport: input?.confirmBeforeImport === true,
                     returnPath: input?.returnPath || '/',

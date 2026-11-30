@@ -187,7 +187,7 @@ export function useQuestionImport({ logPrefix, analyzeSubjectId, importSubjectId
         setStep("review");
     }, [confirmBeforeImport, importSubjectId, logPrefix, setLocalProgress]);
 
-    // A retry started from the global task list may need to return to the review editor.
+    // 后台重试恢复后沿用前台操作的收尾，避免完成进度遮罩挡住校对页。
     useEffect(() => {
         const timer = window.setTimeout(() => {
             const raw = takeRetryImport();
@@ -197,13 +197,19 @@ export function useQuestionImport({ logPrefix, analyzeSubjectId, importSubjectId
                 if (!payload?.parsedData || typeof payload.imageBase64 !== 'string') return;
                 onParsedRef.current?.(payload.parsedData);
                 const images = payload.images?.length ? payload.images : [payload.imageBase64];
-                void handleParsed(payload.parsedData, images, undefined, payload.confirmBeforeImport);
+                const operationId = beginForegroundOperation();
+                void handleParsed(payload.parsedData, images, undefined, payload.confirmBeforeImport, operationId)
+                    .catch((error: unknown) => {
+                        frontendLogger.error(logPrefix, 'Failed to import retried result', { error });
+                        toast.error(getQuestionSaveErrorMessage(error, t));
+                    })
+                    .finally(() => endForegroundOperation(operationId));
             } catch (error) {
                 frontendLogger.error(logPrefix, 'Failed to restore retried import', { error });
             }
         }, 0);
         return () => window.clearTimeout(timer);
-    }, [logPrefix, handleParsed]);
+    }, [beginForegroundOperation, endForegroundOperation, logPrefix, handleParsed, t]);
 
     const analyzeBase64 = async (images: string[], existingOperationId?: number) => {
         const startTime = Date.now();

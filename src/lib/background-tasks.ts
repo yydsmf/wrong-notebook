@@ -11,6 +11,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createLogger } from "@/lib/logger";
 import { DEFAULT_AI_TIMEOUT_MS } from './ai-timeout';
+import { toImageDataUrl } from './ai/image-input';
 
 const logger = createLogger('background-tasks');
 
@@ -427,11 +428,13 @@ export function getBackgroundTaskImportResult(userId: string, taskId: string) {
     prune(Date.now());
     const task = tasks.get(taskId);
     if (!task || task.userId !== userId || task.status !== 'running' || !task.canResume || !task.importResult) return null;
-    const input = task.retryRequest?.body as { imageBase64?: string; images?: string[]; subjectId?: string; returnPath?: string } | undefined;
+    const input = task.retryRequest?.body as { imageBase64?: string; images?: string[]; mimeType?: string; subjectId?: string; returnPath?: string } | undefined;
+    const images = (input?.images?.length ? input.images : input?.imageBase64 ? [input.imageBase64] : [])
+        .map(image => toImageDataUrl(image, input?.mimeType));
     return {
         parsedData: task.importResult,
-        imageBase64: input?.imageBase64 || input?.images?.[0] || '',
-        ...(input?.images ? { images: input.images } : {}),
+        imageBase64: images[0] || '',
+        ...(input?.images ? { images } : {}),
         subjectId: input?.subjectId || null,
         confirmBeforeImport: true,
         returnPath: input?.returnPath || '/',

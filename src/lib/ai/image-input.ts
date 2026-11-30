@@ -14,3 +14,9 @@ export function parseImageInput(image: string, mimeType = 'image/jpeg'): AIImage
     if (image.startsWith('data:') && !match) throw new Error('Invalid image data URL');
     return match ? { mimeType: match[1], base64: match[2] } : { mimeType, base64: image };
 }
+
+/** 原图保存和重试交接必须使用完整地址，不能把 AI 调用的裸 Base64 直接当作图片地址。 */
+export function toImageDataUrl(image: string, mimeType = 'image/jpeg'): string {
+    const parsed = parseImageInput(image, mimeType);
+    return `data:${parsed.mimeType};base64,${parsed.base64}`;
+}

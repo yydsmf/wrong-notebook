@@ -20,7 +20,7 @@ import { POST as saveErrorItem } from '@/app/api/error-items/route';
 import { buildQuestionImportPayload } from '@/lib/question-import-payload';
 import { DEFAULT_AI_TIMEOUT_MS } from '@/lib/ai-timeout';
 import type { RequestProgress } from "@/lib/request-progress";
-import { parseImageInput, questionImagesSchema } from '@/lib/ai/image-input';
+import { parseImageInput, questionImagesSchema, toImageDataUrl } from '@/lib/ai/image-input';
 import type { AIImageInput } from '@/lib/ai/image-input';
 
 const logger = createLogger('api:analyze');
@@ -52,6 +52,7 @@ async function handlePost(req: Request) {
             return badRequest('Invalid image data URL');
         }
         const [{ base64: imageBase64, mimeType }] = images;
+        const originalImages = images.map(image => toImageDataUrl(image.base64, image.mimeType));
 
         logger.debug({
             imageLength: imageBase64?.length,
@@ -140,7 +141,7 @@ async function handlePost(req: Request) {
                 const saved = await saveErrorItem(new Request(new URL('/api/error-items', req.url), {
                     method: 'POST',
                     headers: { 'content-type': 'application/json', cookie: req.headers.get('cookie') || '' },
-                    body: JSON.stringify(buildQuestionImportPayload(parsed, { subjectId, imageUrls: imageList.data })),
+                    body: JSON.stringify(buildQuestionImportPayload(parsed, { subjectId, imageUrls: originalImages })),
                 }));
                 const savedBody = await saved.json();
                 if (!saved.ok || !savedBody?.id) throw new Error(savedBody?.message || 'QUESTION_SAVE_FAILED');
@@ -161,7 +162,7 @@ async function handlePost(req: Request) {
                 completeOnImport: true,
                 retryRequest: {
                     path: '/api/analyze',
-                    body: { ...(images.length > 1 ? { images: imageList.data } : { imageBase64, mimeType }), language, subjectId: subjectId || undefined, autoSave: body.autoSave === true, confirmBeforeImport: body.confirmBeforeImport === true, returnPath },
+                    body: { ...(images.length > 1 ? { images: originalImages } : { imageBase64: originalImages[0], mimeType }), language, subjectId: subjectId || undefined, autoSave: body.autoSave === true, confirmBeforeImport: body.confirmBeforeImport === true, returnPath },
                     timeoutMs: DEFAULT_AI_TIMEOUT_MS,
                 },
             },

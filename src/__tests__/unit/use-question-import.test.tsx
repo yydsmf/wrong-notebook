@@ -210,6 +210,8 @@ describe('题目导入流程', () => {
         expect(flow.parsedData).toEqual(parsed);
         expect(flow.currentImage).toBe('data:image/jpeg;base64,RETRIED');
         expect(flow.currentImages).toEqual(['data:image/jpeg;base64,RETRIED', 'data:image/png;base64,SECOND']);
+        expect(flow.isBusy).toBe(false);
+        expect(flow.analysisStep).toBe('idle');
         expect(onParsed).toHaveBeenCalledWith(parsed);
         expect(sessionStorage.getItem('background-task-retry-import')).toBeNull();
         expect(mocks.saveParsedQuestion).not.toHaveBeenCalled();
@@ -233,6 +235,22 @@ describe('题目导入流程', () => {
         expect(mocks.saveParsedQuestion).toHaveBeenCalledWith(parsed, { subjectId: 'nb-4', imageUrls: ['data:image/jpeg;base64,RETRIED'] });
         expect(flow.step).toBe('upload');
         expect(flow.lastImported).toEqual({ id: 'saved', duplicate: false });
+        expect(flow.isBusy).toBe(false);
+        expect(flow.analysisStep).toBe('idle');
+    });
+
+    it('后台重试交回前端保存失败时显示错误并结束进度遮罩', async () => {
+        sessionStorage.setItem('background-task-retry-import', JSON.stringify({
+            parsedData: parsed, imageBase64: 'data:image/png;base64,QQ==',
+            subjectId: 'nb-4', confirmBeforeImport: false,
+        }));
+        mocks.saveParsedQuestion.mockRejectedValueOnce(new Error('QUESTION_SAVE_FAILED'));
+        await render({ importSubjectId: 'nb-4' });
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+        expect(flow.isBusy).toBe(false);
+        expect(flow.analysisStep).toBe('idle');
+        expect(mocks.toastError).toHaveBeenCalledTimes(1);
+        expect(flow.lastImported).toBeNull();
     });
 
     it('保存时识别为重复题则跳到原题', async () => {

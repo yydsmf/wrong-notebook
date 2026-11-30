@@ -9,6 +9,8 @@ import {
     describeQuestion,
     FINISHED_TASK_TTL_MS,
     finishBackgroundTaskImport,
+    awaitBackgroundTaskImport,
+    getBackgroundTaskImportResult,
     finishBackgroundTaskRetry,
     flushBackgroundTasksForTest,
     listBackgroundTasks,
@@ -28,6 +30,15 @@ beforeEach(() => resetBackgroundTasksForTest());
 afterEach(() => vi.useRealTimers());
 
 describe('后台事务登记', () => {
+    it('继续校对旧识别任务时恢复完整原图地址', () => {
+        const task = startBackgroundTask({ userId: 'u1', kind: 'analyze', completeOnImport: true,
+            retryRequest: { path: '/api/analyze', body: { imageBase64: 'QQ==', mimeType: 'image/png' } },
+        });
+        awaitBackgroundTaskImport('u1', task.id, { questionText: '题目' }, true);
+        expect(getBackgroundTaskImportResult('u1', task.id)).toMatchObject({
+            parsedData: { questionText: '题目' }, imageBase64: 'data:image/png;base64,QQ==',
+        });
+    });
     it('trackBackgroundTask 运行时为进行中，完成后为成功，返回结果', async () => {
         let resolve!: (value: string) => void;
         const running = trackBackgroundTask({ userId: 'u1', kind: 'svg_animation', subject: 'hA6PB9 求面积', link: '/error-items/e1' }, () => new Promise<string>((r) => { resolve = r; }));

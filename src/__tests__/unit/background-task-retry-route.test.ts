@@ -47,6 +47,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('POST /api/tasks/:id/retry', () => {
+    it.each([true, false])('旧单图任务回传导入流程时补齐 PNG 前缀，人工校对为 %s', async confirmBeforeImport => {
+        mocks.retry!.body = { imageBase64: 'QQ==', mimeType: 'image/png', confirmBeforeImport };
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ questionText: '题目' })));
+        const response = await POST(new Request('http://localhost/api/tasks/task-1/retry'), context);
+        expect(await response.json()).toMatchObject({ retryImport: {
+            imageBase64: 'data:image/png;base64,QQ==', confirmBeforeImport,
+        } });
+    });
     it('多图识别重试保留所有图片并将完整结果交回导入流程', async () => {
         const images = ['data:image/png;base64,QQ==', 'data:image/jpeg;base64,Qg=='];
         mocks.retry!.body.images = images;

@@ -37,19 +37,20 @@ export async function startMockAI() {
                     const chunks = [];
                     for await (const chunk of request) chunks.push(chunk);
                     const patch = JSON.parse(Buffer.concat(chunks).toString() || '{}');
-                    const state = cases.get(id) || { id, calls: [], inflight: 0, held: [], partial: false, gradeError: false, gradeCorrect: true, hold: false, masteryProbability: 30 };
+                    const state = cases.get(id) || { id, calls: [], inflight: 0, held: [], partial: false, analysisError: false, gradeError: false, gradeCorrect: true, hold: false, masteryProbability: 30 };
                     // 控制接口只更新声明的标量字段，保持内部集合及对象原型不受请求体影响。
-                    const allowed = new Set(['partial', 'gradeError', 'gradeCorrect', 'hold', 'masteryProbability', 'title', 'retry']);
+                    const allowed = new Set(['partial', 'analysisError', 'gradeError', 'gradeCorrect', 'hold', 'masteryProbability', 'title', 'retry']);
                     if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).some((key) => !allowed.has(key))) {
                         return json(response, 400, { error: '不支持的场景控制字段' });
                     }
-                    if (['partial', 'gradeError', 'gradeCorrect', 'hold'].some((key) => patch[key] !== undefined && typeof patch[key] !== 'boolean') ||
+                    if (['partial', 'analysisError', 'gradeError', 'gradeCorrect', 'hold'].some((key) => patch[key] !== undefined && typeof patch[key] !== 'boolean') ||
                         (patch.masteryProbability !== undefined && (!Number.isFinite(patch.masteryProbability) || patch.masteryProbability < 0 || patch.masteryProbability > 100)) ||
                         (patch.title !== undefined && (typeof patch.title !== 'string' || patch.title.length > 500)) ||
                         (patch.retry !== undefined && (!Number.isInteger(patch.retry) || patch.retry < 0))) {
                         return json(response, 400, { error: '场景控制字段类型无效' });
                     }
                     if (patch.partial !== undefined) state.partial = patch.partial;
+                    if (patch.analysisError !== undefined) state.analysisError = patch.analysisError;
                     if (patch.gradeError !== undefined) state.gradeError = patch.gradeError;
                     if (patch.gradeCorrect !== undefined) state.gradeCorrect = patch.gradeCorrect;
                     if (patch.hold !== undefined) state.hold = patch.hold;
@@ -93,7 +94,7 @@ export async function startMockAI() {
                     violations.push({ caseId: state.id, reason: '无法识别的模型操作' });
                     return json(response, 400, { error: { message: '未声明的模型操作', type: 'invalid_request_error' } });
                 }
-                if ((state.partial && operation === 'variant' && marker.endsWith('_B')) || (state.gradeError && operation === 'grade')) {
+                if ((state.partial && operation === 'variant' && marker.endsWith('_B')) || (state.analysisError && operation === 'analysis') || (state.gradeError && operation === 'grade')) {
                     call.failed = true;
                     return json(response, 400, { error: { message: 'E2E 固定上游失败', type: 'invalid_request_error', code: 'e2e_failure' } });
                 }
