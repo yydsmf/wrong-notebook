@@ -14,12 +14,21 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
     try {
         const submission = await prisma.studentSubmission.findFirst({ where: { id, userId: user.id } });
-        if (!submission || submission.status !== "failed") return notFound("Failed submission not found");
-        const failedCount = await prisma.studentAnswer.count({ where: { submissionId: id, status: "failed" } });
-        if (failedCount === 0) return notFound("Failed answers not found");
-        await prisma.studentAnswer.updateMany({ where: { submissionId: id, status: "failed" }, data: { status: "pending" } });
-        await prisma.studentSubmission.update({ where: { id }, data: { status: "grading", completedAt: null } });
-        startStudentSubmissionGrading(id);
+        if (!submission || submission.status === "completed") return notFound("Unfinished submission not found");
+        if (submission.status === "failed") {
+            await prisma.$transaction(async (tx) => {
+                const claimed = await tx.studentSubmission.updateMany({
+                    where: { id, userId: user.id, status: "failed" },
+                    data: { status: "grading", completedAt: null, nextGradingRetryAt: null, gradingRetryCount: 0 },
+                });
+                if (claimed.count === 0) return;
+                await tx.studentAnswer.updateMany({
+                    where: { submissionId: id, status: { in: ["failed", "pending", "grading"] } },
+                    data: { status: "pending", gradingErrorCode: null },
+                });
+            });
+        }
+        void startStudentSubmissionGrading(id);
         return NextResponse.json({ success: true });
     } catch (error) {
         logger.error({ error, submissionId: id, userId: user.id }, "Failed to retry student grading");

@@ -9,7 +9,9 @@ import { QuestionFigure } from "@/components/question-figure";
 import { QuestionTextRenderer } from "@/components/question-text-renderer";
 import { Textarea } from "@/components/ui/textarea";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { useTimeZone } from "@/contexts/TimeZoneContext";
 import { apiClient } from "@/lib/api-client";
+import { formatDateTime } from "@/lib/date-time";
 import { frontendLogger } from "@/lib/frontend-logger";
 import { parseImageFragments } from "@/lib/image-fragments";
 import { processImageFile } from "@/lib/image-utils";
@@ -22,6 +24,7 @@ interface StudentAnswerWorkspaceProps {
     examPaperId?: string;
     initialSubmission?: StudentSubmission | null;
     onSubmissionUpdate?: (submission: StudentSubmission) => void;
+    resultTitle?: string;
 }
 
 interface DraftAnswer {
@@ -34,8 +37,9 @@ function hasAnswer(answer?: DraftAnswer) {
     return Boolean(answer?.text.trim() || answer?.image);
 }
 
-export function StudentAnswerWorkspace({ kind, questions, examPaperId, initialSubmission = null, onSubmissionUpdate }: StudentAnswerWorkspaceProps) {
+export function StudentAnswerWorkspace({ kind, questions, examPaperId, initialSubmission = null, onSubmissionUpdate, resultTitle }: StudentAnswerWorkspaceProps) {
     const { t } = useLanguage();
+    const { timeZone } = useTimeZone();
     const [drafts, setDrafts] = useState<Record<string, DraftAnswer>>({});
     const [storedSubmission, setSubmission] = useState<StudentSubmission | null>(() => initialSubmission);
     const [submitting, setSubmitting] = useState(false);
@@ -50,6 +54,15 @@ export function StudentAnswerWorkspace({ kind, questions, examPaperId, initialSu
     const resultByQuestion = useMemo(() => new Map(
         (submission?.answers ?? []).map((answer) => [answer.errorItemId || answer.examQuestionId || "", answer]),
     ), [submission]);
+    const pollingSubmissionId = submission?.id;
+    const pollingStatus = submission?.status;
+    const pollingRetryAt = submission?.nextGradingRetryAt;
+
+    useEffect(() => {
+        if (!initialSubmission) return;
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- 页面刷新或重新展开详情时同步服务端最新批改状态。
+        setSubmission(initialSubmission);
+    }, [initialSubmission]);
 
     useEffect(() => {
         if (!storedSubmission || submission) return;
@@ -83,20 +96,20 @@ export function StudentAnswerWorkspace({ kind, questions, examPaperId, initialSu
     }, [examPaperId, kind]);
 
     useEffect(() => {
-        if (submission?.status !== "grading") return;
-        const submissionId = submission.id;
+        if (!pollingSubmissionId || (pollingStatus !== "grading" && !pollingRetryAt)) return;
+        const interval = pollingStatus === "grading" ? 2500 : 15_000;
         let cancelled = false;
         let timer: number;
         const poll = async () => {
-            await loadSubmission(submissionId);
-            if (!cancelled) timer = window.setTimeout(() => void poll(), 2500);
+            await loadSubmission(pollingSubmissionId);
+            if (!cancelled) timer = window.setTimeout(() => void poll(), interval);
         };
-        timer = window.setTimeout(() => void poll(), 2500);
+        timer = window.setTimeout(() => void poll(), interval);
         return () => {
             cancelled = true;
             window.clearTimeout(timer);
         };
-    }, [loadSubmission, submission?.id, submission?.status]);
+    }, [loadSubmission, pollingSubmissionId, pollingStatus, pollingRetryAt]);
 
     const updateDraft = (questionId: string, patch: Partial<DraftAnswer>) => {
         setDrafts((current) => ({
@@ -134,11 +147,13 @@ export function StudentAnswerWorkspace({ kind, questions, examPaperId, initialSu
     const retryFailed = async () => {
         if (!submission || retrying) return;
         setRetrying(true);
+        setError(null);
         try {
             await apiClient.post(`/api/student-submissions/${submission.id}/retry`, {});
             await loadSubmission(submission.id);
         } catch (retryError) {
             frontendLogger.error("[StudentAnswer]", "Failed to retry grading", { retryError });
+            setError(t.studentAnswer.retryError);
         } finally {
             setRetrying(false);
         }
@@ -309,15 +324,20 @@ export function StudentAnswerWorkspace({ kind, questions, examPaperId, initialSu
 
             {submission && (
                 <section aria-live="polite" className="space-y-3 border-t pt-4">
-                    <h2 className="text-base font-semibold">{t.studentAnswer.resultTitle}</h2>
+                    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+                    <h2 className="text-base font-semibold">{resultTitle || t.studentAnswer.resultTitle}</h2>
+                    <p className="text-sm text-muted-foreground">
+                        {t.studentAnswer.gradingProgress.replace("{done}", String(submission.gradedCount)).replace("{total}", String(submission.totalCount))}
+                        {submission.gradedCount < submission.totalCount && ` · ${t.studentAnswer.ungradedCount.replace("{count}", String(submission.totalCount - submission.gradedCount))}`}
+                    </p>
                     {submission.status === "grading" ? (
                         <div className="flex items-center gap-3 text-sm text-muted-foreground">
                             <Loader2 className="size-4 animate-spin" />
-                            <span>{t.studentAnswer.grading} · {t.studentAnswer.gradingProgress.replace("{done}", String(submission.gradedCount)).replace("{total}", String(submission.totalCount))}</span>
+                            <span>{t.studentAnswer.grading}</span>
                         </div>
                     ) : (
                         <div className="flex flex-wrap items-center gap-3 text-sm">
-                            {scoreDenominator > 0 && <span className="font-semibold">{t.studentAnswer.score}：{submission.correctCount} / {scoreDenominator}</span>}
+                            {scoreDenominator > 0 && <span className="font-semibold">{submission.status === "completed" ? t.studentAnswer.score : t.studentAnswer.gradedScore}：{submission.correctCount} / {scoreDenominator}</span>}
                             {submission.status === "completed" ? <span className="text-green-700 dark:text-green-400">{t.studentAnswer.completed}</span> : <span className="text-muted-foreground">{t.studentAnswer.incomplete}</span>}
                             {submission.status === "failed" && (
                                 <Button variant="outline" size="sm" onClick={() => void retryFailed()} disabled={retrying}>
@@ -326,6 +346,11 @@ export function StudentAnswerWorkspace({ kind, questions, examPaperId, initialSu
                                 </Button>
                             )}
                         </div>
+                    )}
+                    {submission.nextGradingRetryAt && (
+                        <p className="text-sm text-muted-foreground">
+                            {t.studentAnswer.scheduledRetry.replace("{time}", formatDateTime(submission.nextGradingRetryAt, "MM/dd HH:mm", timeZone))}
+                        </p>
                     )}
                     {questions.length === 0 && submission.answers.map((answer, index) => (
                         <Card key={answer.id} className="rounded-lg">

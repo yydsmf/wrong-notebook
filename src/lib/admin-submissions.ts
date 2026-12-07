@@ -15,6 +15,8 @@ export const submissionSummarySelect = {
     totalCount: true,
     gradedCount: true,
     correctCount: true,
+    gradingRetryCount: true,
+    nextGradingRetryAt: true,
     createdAt: true,
     completedAt: true,
 } satisfies Prisma.StudentSubmissionSelect;

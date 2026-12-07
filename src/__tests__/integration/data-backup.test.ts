@@ -181,9 +181,9 @@ describe('数据导出后再导入（真实 SQLite）', () => {
         expect(await database.knowledgeTag.count({ where: { name: '我的句式笔记' } })).toBe(1);
     }, 120000);
 
-    it('导出文件使用第 7 版格式，包含 tagSet、学生答题记录和多图字段', async () => {
+    it('导出文件使用第 8 版格式，包含 tagSet、学生答题记录和多图字段', async () => {
         const backup = await exportBackup();
-        expect(backup.version).toBe(7);
+        expect(backup.version).toBe(8);
         expect(backup.paperGroups).toContainEqual(expect.objectContaining({ id: 'group-b', key: 'b', name: 'B卷' }));
         expect(backup.studentSubmissions).toEqual([]);
         expect(backup.systemTags).toBeDefined();
@@ -270,6 +270,29 @@ describe('数据导出后再导入（真实 SQLite）', () => {
 
         expect(await database.studentSubmission.findFirstOrThrow()).toMatchObject({ id: 'grading-submission', status: 'grading' });
         expect(await database.studentAnswer.findFirstOrThrow()).toMatchObject({ id: 'grading-answer', status: 'grading' });
+    });
+
+    it('备份往返保留延迟重试计划和错误类型，旧备份缺省为手动重试', async () => {
+        const retryAt = new Date('2026-12-06T02:00:00Z');
+        await database.studentSubmission.create({ data: {
+            id: 'retry-submission', userId: 'user-1', kind: 'review', status: 'failed', totalCount: 1,
+            gradingRetryCount: 1, nextGradingRetryAt: retryAt,
+            answers: { create: { id: 'retry-answer', questionText: '题目', answerText: '答案', userAnswer: '作答', status: 'failed', gradingErrorCode: 'connection' } },
+        } });
+        const backup = await exportBackup();
+        await clearUserData();
+        await importBackup(backup);
+        expect(await database.studentSubmission.findFirstOrThrow()).toMatchObject({ gradingRetryCount: 1, nextGradingRetryAt: retryAt });
+        expect(await database.studentAnswer.findFirstOrThrow()).toMatchObject({ gradingErrorCode: 'connection', userAnswer: '作答' });
+
+        backup.version = 7;
+        delete backup.studentSubmissions[0].gradingRetryCount;
+        delete backup.studentSubmissions[0].nextGradingRetryAt;
+        delete backup.studentSubmissions[0].answers[0].gradingErrorCode;
+        await clearUserData();
+        await importBackup(backup);
+        expect(await database.studentSubmission.findFirstOrThrow()).toMatchObject({ gradingRetryCount: 0, nextGradingRetryAt: null });
+        expect(await database.studentAnswer.findFirstOrThrow()).toMatchObject({ gradingErrorCode: null });
     });
 
     it('错题与举一反三记录的全部字段完整保留，tagSet 正确还原', async () => {

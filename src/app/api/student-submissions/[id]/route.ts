@@ -33,6 +33,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
                         isCorrect: true,
                         reason: true,
                         mistakeAnalysis: true,
+                        gradingErrorCode: true,
                     },
                 },
             },

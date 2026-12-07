@@ -206,6 +206,8 @@ interface ImportData {
         totalCount: number;
         gradedCount: number;
         correctCount: number;
+        gradingRetryCount?: number;
+        nextGradingRetryAt?: string | null;
         createdAt: string;
         completedAt: string | null;
         answers: Array<{
@@ -224,6 +226,7 @@ interface ImportData {
             isCorrect: boolean | null;
             reason: string | null;
             mistakeAnalysis: string | null;
+            gradingErrorCode?: string | null;
             createdAt: string;
         }>;
     }>;
@@ -857,6 +860,10 @@ export async function POST(req: Request) {
                         correctCount: gradedAnswers.filter((answer) => answer.isCorrect).length,
                         createdAt,
                         completedAt: safeParseDate(submission.completedAt),
+                        gradingRetryCount: Number.isInteger(submission.gradingRetryCount) && submission.gradingRetryCount! >= 0
+                            ? Math.min(submission.gradingRetryCount!, 2) : 0,
+                        nextGradingRetryAt: status === 'failed' && (submission.gradingRetryCount ?? 0) < 2
+                            ? safeParseDate(submission.nextGradingRetryAt) : null,
                     },
                     select: { id: true },
                 });
@@ -906,6 +913,7 @@ export async function POST(req: Request) {
                             isCorrect: answer.isCorrect,
                             reason: answer.reason,
                             mistakeAnalysis: answer.mistakeAnalysis,
+                            gradingErrorCode: typeof answer.gradingErrorCode === 'string' ? answer.gradingErrorCode.slice(0, 40) : null,
                             createdAt: safeParseDate(answer.createdAt),
                         },
                     });

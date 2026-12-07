@@ -50,6 +50,7 @@ export interface StudentSubmissionAnswer {
     isCorrect: boolean | null;
     reason: string | null;
     mistakeAnalysis: string | null;
+    gradingErrorCode?: string | null;
 }
 
 export interface StudentSubmission {
@@ -62,8 +63,12 @@ export interface StudentSubmission {
     correctCount: number;
     createdAt: string;
     completedAt: string | null;
+    gradingRetryCount?: number;
+    nextGradingRetryAt?: string | null;
     answers: StudentSubmissionAnswer[];
 }
+
+export type StudentSubmissionSummary = Omit<StudentSubmission, 'answers'>;
 
 export interface AdminSubmissionSummary extends Omit<StudentSubmission, 'answers'> {
     examTitle: string | null;

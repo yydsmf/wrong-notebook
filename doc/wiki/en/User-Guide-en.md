@@ -42,6 +42,8 @@ Open Admin dashboard → User list → View details → Student submissions. Swi
 
 Accuracy includes only successfully graded answers; pending or failed answers are excluded. Refresh reads the latest stored status. Viewing records does not call AI or require resubmission. Saved question and answer snapshots remain available after source questions are edited or deleted. Only administrators can access this view.
 
+Student grading interrupted by connection errors, timeouts or temporary service failures is retried 10 minutes after the failed attempt, then after another 30 minutes if necessary, for at most two automatic retries. The database preserves this schedule across restarts. Manual retry remains available after automatic attempts are exhausted or for configuration and quota problems; it retains original answers and successful grades. When new questions appear the next day, Unfinished grading keeps older unfinished submissions accessible. Details show total, graded and ungraded counts, with partial scores explicitly limited to graded answers.
+
 ## Duplicate detection
 
 On import, the question text is compared with the current user's existing questions across all notebooks. The default threshold is 90% and can be changed in your general settings.

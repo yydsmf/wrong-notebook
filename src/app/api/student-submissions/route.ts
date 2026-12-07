@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { submissionSummarySelect } from "@/lib/admin-submissions";
 import { getCurrentUser } from "@/lib/current-user";
 import { badRequest, internalError, notFound, unauthorized, validationError } from "@/lib/api-errors";
 import { createLogger } from "@/lib/logger";
@@ -140,6 +141,14 @@ export async function GET(req: Request) {
     if (kind === "exam" && !examPaperId) return badRequest("examPaperId is required");
 
     try {
+        if (searchParams.get("incomplete") === "true") {
+            const submissions = await prisma.studentSubmission.findMany({
+                where: { userId: user.id, kind, status: { in: ["grading", "failed"] }, ...(examPaperId ? { examPaperId } : {}) },
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                select: submissionSummarySelect,
+            });
+            return NextResponse.json(submissions);
+        }
         const submissions = await prisma.studentSubmission.findMany({
             where: { userId: user.id, kind, ...(examPaperId ? { examPaperId } : {}) },
             orderBy: { createdAt: "desc" },
@@ -162,6 +171,7 @@ export async function GET(req: Request) {
                         isCorrect: true,
                         reason: true,
                         mistakeAnalysis: true,
+                        gradingErrorCode: true,
                     },
                 },
             },

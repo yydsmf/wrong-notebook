@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { StudentAnswerWorkspace } from "@/components/student-answer-workspace";
+import { StudentReviewRecovery } from "@/components/student-review-recovery";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTimeZone } from "@/contexts/TimeZoneContext";
 import { apiClient } from "@/lib/api-client";
@@ -18,7 +19,7 @@ import { formatDateTime, getDayRange } from "@/lib/date-time";
 import { frontendLogger } from "@/lib/frontend-logger";
 import { usePageTitle } from "@/lib/page-title";
 import { REVIEW_INTERVALS } from "@/lib/review-schedule";
-import type { DueReviewItem, PaginatedResponse, StudentAnswerQuestion, StudentSubmission } from "@/types/api";
+import type { DueReviewItem, PaginatedResponse, StudentAnswerQuestion, StudentSubmission, StudentSubmissionSummary } from "@/types/api";
 
 export default function ReviewPage() {
     const { t } = useLanguage();
@@ -27,6 +28,7 @@ export default function ReviewPage() {
     usePageTitle(t.review.title);
     const [data, setData] = useState<PaginatedResponse<DueReviewItem> | null>(null);
     const [latestSubmission, setLatestSubmission] = useState<StudentSubmission | null>(null);
+    const [incompleteSubmissions, setIncompleteSubmissions] = useState<StudentSubmissionSummary[]>([]);
     const [page, setPage] = useState(1);
 
     const role = session?.user?.role;
@@ -36,14 +38,17 @@ export default function ReviewPage() {
             const nextData = await apiClient.get<PaginatedResponse<DueReviewItem>>(`/api/review/due?page=${targetPage}&pageSize=${reviewPageSize}`);
             setData(nextData);
             if (role === "user") {
-                try {
-                    setLatestSubmission(await apiClient.get<StudentSubmission | null>("/api/student-submissions?kind=review"));
-                } catch (error) {
-                    frontendLogger.error('[Review]', 'Failed to fetch latest review submission', { error });
-                    setLatestSubmission(null);
-                }
+                const [latest, incomplete] = await Promise.allSettled([
+                    apiClient.get<StudentSubmission | null>("/api/student-submissions?kind=review"),
+                    apiClient.get<StudentSubmissionSummary[]>("/api/student-submissions?kind=review&incomplete=true"),
+                ]);
+                if (latest.status === "fulfilled") setLatestSubmission(latest.value);
+                else frontendLogger.error('[Review]', 'Failed to fetch latest review submission', { error: latest.reason });
+                if (incomplete.status === "fulfilled") setIncompleteSubmissions(incomplete.value);
+                else frontendLogger.error('[Review]', 'Failed to fetch unfinished review submissions', { error: incomplete.reason });
             } else {
                 setLatestSubmission(null);
+                setIncompleteSubmissions([]);
             }
         } catch (error) {
             frontendLogger.error('[Review]', 'Failed to fetch due reviews', { error });
@@ -157,6 +162,12 @@ export default function ReviewPage() {
             )}
 
             {data && session?.user?.role === "admin" && <Pagination page={page} totalPages={data.totalPages} total={data.total} pageSize={data.pageSize} onPageChange={setPage} />}
+            {data && role === "user" && (
+                <StudentReviewRecovery
+                    submissions={incompleteSubmissions.filter((submission) => !showLatestResult || submission.id !== latestSubmission?.id)}
+                    onSubmissionUpdate={handleSubmissionUpdate}
+                />
+            )}
         </main>
     );
 }

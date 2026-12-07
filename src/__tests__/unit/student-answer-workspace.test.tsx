@@ -257,4 +257,24 @@ describe("复习作答批次", () => {
         expect(mocks.get).toHaveBeenLastCalledWith("/api/student-submissions/submission-1");
         expectRenderedReferenceMath();
     });
+
+    it("部分批改明确显示总题数、未批改数和下次自动重试时间", async () => {
+        await renderWorkspace("review", [], {
+            ...submission, status: "failed", totalCount: 12, gradedCount: 4, correctCount: 4,
+            nextGradingRetryAt: "2026-12-06T01:10:00Z",
+        });
+        expect(host.textContent).toContain("已完成 4 / 12 题");
+        expect(host.textContent).toContain("未批改 8 题");
+        expect(host.textContent).toContain("已批改题答对：4 / 4");
+        expect(host.textContent).toContain("将在 12/06 09:10 自动重试");
+    });
+
+    it("重试启动失败向用户显示错误并保留原有结果", async () => {
+        await renderWorkspace("review", [], { ...submission, status: "failed" });
+        mocks.post.mockRejectedValueOnce(new Error("断线"));
+        const retry = Array.from(host.querySelectorAll("button")).find((element) => element.textContent === "重试未完成的批改")!;
+        await act(async () => retry.click());
+        expect(host.querySelector('[role="alert"]')?.textContent).toBe("未能启动重试，请稍后再试。");
+        expectRenderedReferenceMath();
+    });
 });

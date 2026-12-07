@@ -92,4 +92,18 @@ describe("学生提交结果答案可见性", () => {
 
         expect(mocks.startGrading).toHaveBeenCalledWith("submission-1");
     });
+
+    it("未完成列表保留跨日和更早失败批次，只读取当前用户的摘要", async () => {
+        mocks.getCurrentUser.mockResolvedValue({ id: "student-1", role: "user" });
+        mocks.findMany.mockResolvedValue([{ id: "older-failure", status: "failed", gradedCount: 4, totalCount: 12 }]);
+
+        const response = await GET_LATEST(new Request("http://localhost/api/student-submissions?kind=review&incomplete=true"));
+
+        expect(await response.json()).toEqual([{ id: "older-failure", status: "failed", gradedCount: 4, totalCount: 12 }]);
+        expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({
+            where: { userId: "student-1", kind: "review", status: { in: ["grading", "failed"] } },
+        }));
+        expect(mocks.findMany.mock.lastCall?.[0].select).not.toHaveProperty("answers");
+        expect(mocks.startGrading).not.toHaveBeenCalled();
+    });
 });

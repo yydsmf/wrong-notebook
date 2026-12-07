@@ -276,21 +276,24 @@ model ExamQuestion {
 
 // 普通用户独立的复习/试卷提交批次，不写入管理员的 PracticeRecord。
 model StudentSubmission {
-  id           String          @id @default(cuid())
-  userId       String
-  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  kind         String // review | exam
-  examPaperId  String?
-  status       String          @default("grading") // grading | completed | failed
-  totalCount   Int
-  gradedCount  Int             @default(0)
-  correctCount Int             @default(0)
-  createdAt    DateTime        @default(now())
-  completedAt  DateTime?
-  answers      StudentAnswer[]
+  id                 String          @id @default(cuid())
+  userId             String
+  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind               String // review | exam
+  examPaperId        String?
+  status             String          @default("grading") // grading | completed | failed
+  totalCount         Int
+  gradedCount        Int             @default(0)
+  correctCount       Int             @default(0)
+  gradingRetryCount  Int             @default(0)
+  nextGradingRetryAt DateTime?
+  createdAt          DateTime        @default(now())
+  completedAt        DateTime?
+  answers            StudentAnswer[]
 
   @@index([userId, kind, createdAt])
   @@index([userId, examPaperId, createdAt])
+  @@index([status, nextGradingRetryAt])
 }
 
 // 答题内容与参考答案均保存快照；判分前 API 不返回参考答案字段。
@@ -314,6 +317,7 @@ model StudentAnswer {
   isCorrect          Boolean?
   reason             String?
   mistakeAnalysis    String?
+  gradingErrorCode   String?
   createdAt          DateTime          @default(now())
 
   @@index([submissionId, status])
